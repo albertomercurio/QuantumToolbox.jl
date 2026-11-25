@@ -428,6 +428,24 @@ _make_SciMLOperator(op::AbstractQuantumObject) = _promote_to_scimloperator(op.da
 _promote_to_scimloperator(data::AbstractMatrix) = MatrixOperator(data)
 _promote_to_scimloperator(data::AbstractSciMLOperator) = data
 
+#=
+    _linear_map(f, L::AbstractSciMLOperator)
+
+Apply the linear map `f` to every matrix of `L`, combining multiplications: computes f(A.B) instead of f(A).f(B)
+=#
+_linear_map(f, L::AbstractSciMLOperator) = sum(_mul(λ, MatrixOperator(f(M))) for (λ, M) in _terms(L))
+
+_terms(L::ScaledOperator) = [(_mul(L.λ, λ), M) for (λ, M) in _terms(L.L)]
+_terms(L::AddedOperator) = mapreduce(_terms, vcat, L.ops)
+_terms(L::ComposedOperator) = mapfoldl(_terms, (A, B) -> [(_mul(λa, λb), Ma * Mb) for (λa, Ma) in A for (λb, Mb) in B], L.ops)
+
+_mul(a, b) = isnothing(a) ? b : isnothing(b) ? a : a * b
+
+function _terms(L::AbstractSciMLOperator)
+    isconstant(L) || throw(ArgumentError("_linear_map does not support a time-dependent $(nameof(typeof(L)))."))
+    return [(nothing, concretize(L))]
+end
+
 @doc raw"""
     (A::QuantumObjectEvolution)(ψout, ψin, p, t)
 
