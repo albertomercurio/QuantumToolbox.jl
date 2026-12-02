@@ -282,7 +282,7 @@ end
 function direct_component(A::QuantumObjectEvolution{<:Union{Operator, SuperOperator}, <:Dimensions{<:SumSpace, <:SumSpace}}, i::_SumIndex, j::_SumIndex)
     to, from = A.dimensions.to, A.dimensions.from
     r1, r2 = _summand_range(to, i), _summand_range(from, j)
-    data = _linear_map(M -> M[r1, r2], A.data)
+    data = _multiplier_linear_map(M -> M[r1, r2], A.data)
     return QuantumObjectEvolution(data, A.type, Dimensions(_summand_space(to, i), _summand_space(from, j)))
 end
 direct_component(::AbstractQuantumObject, idx...) = throw(ArgumentError("direct_component needs a direct sum, with one index (integer or range) for kets and bras, and two for operators."))
