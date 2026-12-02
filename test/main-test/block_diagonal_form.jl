@@ -33,3 +33,43 @@ using QuantumToolbox
         @inferred block_diagonal_form(L)
     end
 end
+
+@testset "Block Diagonal Form (QobjEvo)" begin
+    # Landau-Zener sweep in the Jaynes-Cummings model: blocks with a fixed number of excitations
+    N = 4
+    g = 0.5
+    a = tensor(destroy(N), qeye(2))
+    σm = tensor(qeye(N), sigmam())
+    σz = tensor(qeye(N), sigmaz())
+    Δ(p, t) = p * t
+    H = QobjEvo(g * (a' * σm + a * σm')) + QobjEvo(σz / 2, Δ)
+    L = liouvillian(H, [QobjEvo(a, Δ), σm])
+
+    p = 0.3
+    ts = (0.0, 0.7, 2.1)
+    for A in (H, H', L)
+        bdf = block_diagonal_form(A)
+        @test bdf.B isa QuantumObjectEvolution
+        @test bdf.P isa QuantumObject
+        @test all(blk -> blk isa QuantumObjectEvolution, bdf.blocks)
+        @test sum(bdf.block_sizes) == size(A, 1)
+        for t in ts
+            B_t = bdf.B(p, t)
+            @test B_t.data ≈ bdf.P.data * A(p, t).data * bdf.P.data'
+            @test all(bdf.blocks[k](p, t) ≈ direct_component(B_t, k, k) for k in eachindex(bdf.blocks))
+        end
+        @test bdf.block_sizes == block_diagonal_form(A(p, 0.7)).block_sizes
+    end
+
+    @test sort(block_diagonal_form(H).block_sizes) == [1, 1, 2, 2, 2]
+
+    bdf_H2 = block_diagonal_form(H * H)
+    @test bdf_H2.block_sizes == block_diagonal_form(H).block_sizes
+    @test bdf_H2.B(p, 0.7).data ≈ bdf_H2.P.data * (H * H)(p, 0.7).data * bdf_H2.P.data'
+    @test length(block_diagonal_form((H * H)(p, 0.7)).block_sizes) == 2N
+
+    σx = sigmax()
+    H_c = QobjEvo(σx) + QobjEvo(σx, (p, t) -> -t)
+    @test block_diagonal_form(H_c).block_sizes == [2]
+    @test block_diagonal_form(H_c(nothing, 1.0)).block_sizes == [1, 1]
+end
