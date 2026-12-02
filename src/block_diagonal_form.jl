@@ -6,7 +6,7 @@ export BlockDiagonalForm, block_diagonal_form
 A type for storing a block-diagonal form of a matrix.
 
 # Fields
-- `B`: The block-diagonal matrix. It can be a sparse matrix or a [`QuantumObject`](@ref).
+- `B`: The block-diagonal matrix. It can be a sparse matrix, a [`QuantumObject`](@ref) or a [`QuantumObjectEvolution`](@ref).
 - `P`: The permutation matrix, such that `B = P * A * P'`. It can be a sparse matrix or a [`QuantumObject`](@ref).
 - `blocks::AbstractVector`: The blocks of the block-diagonal matrix.
 - `block_sizes::AbstractVector`: The sizes of the blocks.
@@ -45,13 +45,14 @@ end
 
 @doc raw"""
     block_diagonal_form(A::QuantumObject)
+    block_diagonal_form(A::QuantumObjectEvolution)
 
 Return the block-diagonal form of an [`Operator`](@ref) or a [`SuperOperator`](@ref) `A`. This is very useful in the presence of symmetries: see the [Symmetries and block diagonalization](@ref doc:Symmetries) page of the documentation.
 
 The blocks are the connected components of the graph of the nonzero elements of `A`. The ``k``-th block acts on a space ``S_k``, and `A` in the basis of the blocks acts on the direct sum ``S = S_1 \oplus S_2 \oplus \cdots`` (see [`SumSpace`](@ref)), whose ``k``-th summand is ``S_k``.
 
 # Arguments
-- `A::QuantumObject`: The quantum object.
+- `A::AbstractQuantumObject`: The [`QuantumObject`](@ref) or [`QuantumObjectEvolution`](@ref).
 
 # Returns
 The [`BlockDiagonalForm`](@ref) `bdf` of `A`, with
@@ -63,6 +64,8 @@ The [`BlockDiagonalForm`](@ref) `bdf` of `A`, with
 For an [`Operator`](@ref), each ``S_k`` is a [`Space`](@ref).
 
 For a [`SuperOperator`](@ref) acting on the operators on a Hilbert space ``V`` (e.g., a Liouvillian), the blocks also split ``V`` into sectors ``V_1 \oplus V_2 \oplus \cdots``, and each ``S_k`` is a direct sum of the [`LiouvilleSpace`](@ref)s of some blocks ``\hat{\rho}_{ij}`` of the density matrix (the operators from ``V_j`` to ``V_i``). The vector of a block is made of the vectorized ``\hat{\rho}_{ij}``, one after the other, so that `vec2mat(direct_component(v, i))` returns the ``i``-th of them as a matrix. Then ``S`` is a nested direct sum: its summands are the blocks of `A`, and their summands are the blocks of the density matrix. For example, `direct_sum(S, k => v)` brings a vector `v` of the ``k``-th block back to the space of `bdf.B`.
+
+For a [`QuantumObjectEvolution`](@ref), it works similar to [`QuantumObject`](@ref), finding the blocks by setting all time-dependent coeficients to 1.
 """
 function block_diagonal_form(A::QuantumObject{OpType}) where {OpType <: Union{Operator, SuperOperator}}
     indices = _block_indices(A.data)
@@ -102,4 +105,15 @@ function _block_diagonal_form(A::QuantumObject, indices, spaces)
     B = QuantumObject(P.data * A.data * P.data', A.type, Dimensions(S, S))
     blocks = [direct_component(B, k, k) for k in eachindex(indices)]
     return BlockDiagonalForm(B, P, blocks, length.(indices))
+end
+
+function block_diagonal_form(A::QuantumObjectEvolution{OpType}) where {OpType <: Union{Operator, SuperOperator}}
+    # turn QobjEvo to Qobj to find permutation and blocks
+    bdf = block_diagonal_form(QuantumObject(sum(abs.(M) for (_, M) in _terms(A.data)), A.type, A.dimensions))
+    P = sparse(bdf.P.data)
+
+    # build bdf with QobjEvo
+    B = QuantumObjectEvolution(_multiplier_linear_map(M -> P * M * P', A.data), A.type, bdf.B.dimensions)
+    blocks = [direct_component(B, k, k) for k in eachindex(bdf.blocks)]
+    return BlockDiagonalForm(B, bdf.P, blocks, bdf.block_sizes)
 end
