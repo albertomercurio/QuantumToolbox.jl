@@ -325,7 +325,7 @@ dimensions_to_dims(s::SumSpace) = map(dimensions_to_dims, s.spaces)
 
 # the indices of the k-th summand
 function _summand_range(s::SumSpace, k::Int)
-    offset = sum(get_size, s.spaces[1:(k - 1)]; init = 0)
+    offset = sum(i -> get_size(s.spaces[i]), 1:(k - 1); init = 0)
     return (offset + 1):(offset + get_size(s.spaces[k]))
 end
 _summand_range(s::SumSpace, k::UnitRange{Int}) = first(_summand_range(s, first(k))):last(_summand_range(s, last(k)))
