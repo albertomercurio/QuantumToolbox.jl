@@ -254,3 +254,12 @@ function set_direct_component(A::QuantumObject{<:Union{Operator, SuperOperator},
     blocks[first(i), first(j)] = c
     return direct_sum(blocks)
 end
+
+# typed methods
+Base.vcat(A::QuantumObject{<:Union{Ket, OperatorKet, Operator}}, Bs::QuantumObject{<:Union{Ket, OperatorKet, Operator}}...) = direct_sum((A, Bs...))
+Base.vcat(::QuantumObject, ::QuantumObject...) = throw(ArgumentError("Invalid combination of Qobj types for direct sum."))
+Base.hcat(A::QuantumObject, Bs::QuantumObject...) = vcat(map(x -> isoper(x) ? x : x', (A, Bs...))...)'
+function Base.hvcat(rows::Tuple{Vararg{Int}}, blocks::QuantumObject...)
+    allequal(rows) || throw(ArgumentError("Each row must have the same number of blocks."))
+    return direct_sum(permutedims(reshape(collect(blocks), first(rows), :)))
+end
