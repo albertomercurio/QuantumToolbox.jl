@@ -173,7 +173,7 @@ end
     direct_component(v::QuantumObject, k)
     direct_component(A::QuantumObject, i, j)
 
-Return the `k`-th component of a [`Ket`](@ref) (or [`OperatorKet`](@ref)) `v` of a [`SumSpace`](@ref), or the block `(i, j)` of an [`Operator`](@ref) (or [`SuperOperator`](@ref)) `A` between two [`SumSpace`](@ref)s. The result has the dims of the corresponding summands.
+Return the `k`-th component of a [`Ket`](@ref), [`Bra`](@ref), [`OperatorKet`](@ref) or [`OperatorBra`](@ref) `v` of a [`SumSpace`](@ref), or the block `(i, j)` of an [`Operator`](@ref) (or [`SuperOperator`](@ref)) `A` between two [`SumSpace`](@ref)s. The result has the dims of the corresponding summands.
 
 The indices can also be ranges of consecutive summands, e.g. `direct_component(A, 1:2, 1:2)`, in which case the result acts on the direct sum of these summands.
 
@@ -186,6 +186,10 @@ function direct_component(
     S = v.dimensions.to
     return QuantumObject(v.data[_summand_range(S, k)], v.type, Dimensions(_summand_space(S, k), Space(1)))
 end
+
+# separated for type stability
+direct_component(v::QuantumObject{Bra, <:Dimensions{Space, <:SumSpace}}, k::Union{Int, UnitRange{Int}}) = direct_component(v', k)'
+direct_component(v::QuantumObject{OperatorBra, <:Dimensions{Space, <:SumSpace}}, k::Union{Int, UnitRange{Int}}) = direct_component(v', k)'
 
 function direct_component(
         A::QuantumObject{OpType, <:Dimensions{<:SumSpace, <:SumSpace}},
