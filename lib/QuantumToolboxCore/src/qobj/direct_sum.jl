@@ -172,8 +172,9 @@ end
 @doc raw"""
     direct_component(v::QuantumObject, k)
     direct_component(A::QuantumObject, i, j)
+    direct_component(A::QuantumObjectEvolution, i, j)
 
-Return the `k`-th component of a [`Ket`](@ref), [`Bra`](@ref), [`OperatorKet`](@ref) or [`OperatorBra`](@ref) `v` of a [`SumSpace`](@ref), or the block `(i, j)` of an [`Operator`](@ref) (or [`SuperOperator`](@ref)) `A` between two [`SumSpace`](@ref)s. The result has the dims of the corresponding summands.
+Return the `k`-th component of a [`Ket`](@ref), [`Bra`](@ref), [`OperatorKet`](@ref) or [`OperatorBra`](@ref) `v` of a [`SumSpace`](@ref), or the block `(i, j)` of an [`Operator`](@ref) (or [`SuperOperator`](@ref)) `A` between two [`SumSpace`](@ref)s. Works for both [`QuantumObject`](@ref) and [`QuantumObjectEvolution`](@ref), returning the same type.
 
 The indices can also be ranges of consecutive summands, e.g. `direct_component(A, 1:2, 1:2)`, in which case the result acts on the direct sum of these summands.
 
@@ -199,6 +200,17 @@ function direct_component(
     to, from = A.dimensions.to, A.dimensions.from
     data = A.data[_summand_range(to, i), _summand_range(from, j)]
     return QuantumObject(data, A.type, Dimensions(_summand_space(to, i), _summand_space(from, j)))
+end
+
+function direct_component(
+        A::QuantumObjectEvolution{OpType, <:Dimensions{<:SumSpace, <:SumSpace}},
+        i::Union{Int, UnitRange{Int}},
+        j::Union{Int, UnitRange{Int}},
+    ) where {OpType <: Union{Operator, SuperOperator}}
+    to, from = A.dimensions.to, A.dimensions.from
+    r1, r2 = _summand_range(to, i), _summand_range(from, j)
+    data = _multiplier_linear_map(M -> M[r1, r2], A.data)
+    return QuantumObjectEvolution(data, A.type, Dimensions(_summand_space(to, i), _summand_space(from, j)))
 end
 
 # the space of the k-th summand, or the direct sum of the summands in the range k
