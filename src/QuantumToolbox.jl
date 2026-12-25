@@ -35,8 +35,9 @@ import QuantumToolboxCore:
     _spre,
     _spost,
     _sprepost,
-    _ptrace_oper
-
+    _ptrace_oper,
+    _multiplier_linear_map,
+    _terms
 ## SciML packages (for QobjEvo, OrdinaryDiffEq, and LinearSolve)
 import SciMLBase:
     SciMLBase,
