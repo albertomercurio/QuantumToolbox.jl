@@ -2,7 +2,7 @@
 Direct sums of quantum objects, which live in (or act on) a `SumSpace`.
 =#
 
-export direct_sum, direct_component
+export direct_sum, direct_component, set_direct_component
 
 @doc raw"""
     direct_sum(A₁, A₂, ...)
@@ -178,7 +178,7 @@ Return the `k`-th component of a [`Ket`](@ref), [`Bra`](@ref), [`OperatorKet`](@
 
 The indices can also be ranges of consecutive summands, e.g. `direct_component(A, 1:2, 1:2)`, in which case the result acts on the direct sum of these summands.
 
-See also [`direct_sum`](@ref).
+See also [`direct_sum`](@ref) and [`set_direct_component`](@ref).
 """
 function direct_component(
         v::QuantumObject{VType, <:Dimensions{<:SumSpace}},
@@ -216,3 +216,41 @@ end
 # the space of the k-th summand, or the direct sum of the summands in the range k
 _summand_space(S::SumSpace, k::Int) = S.spaces[k]
 _summand_space(S::SumSpace, k::UnitRange{Int}) = SumSpace(S.spaces[k])
+
+@doc raw"""
+    set_direct_component(v::QuantumObject, c, k)
+    set_direct_component(A::QuantumObject, c, i, j)
+
+Return the direct sum `v` with its `k`-th component replaced by `c`, or `A` with its block `(i, j)` replaced by `c`. The result is built again with [`direct_sum`](@ref), so `c` can have other dims than what it replaces (e.g. a ket where there was a number). For an operator, `c` can be `nothing`, which is a zero block. The indices can also be ranges of consecutive summands, which `c` replaces together.
+
+See also [`direct_component`](@ref).
+
+# Examples
+
+```jldoctest
+julia> set_direct_component(basis(2, 0) ⊕ basis(3, 1), 2 * basis(3, 1), 2) == basis(2, 0) ⊕ (2 * basis(3, 1))
+true
+
+julia> set_direct_component(direct_sum(1, basis(2, 0)), basis(3, 1), 1) == basis(3, 1) ⊕ basis(2, 0)
+true
+
+julia> set_direct_component(sigmax() ⊕ num(3), nothing, 1, 1) == (0 * sigmax()) ⊕ num(3)
+true
+```
+"""
+function set_direct_component(v::QuantumObject{<:Union{Ket, OperatorKet}, <:Dimensions{<:SumSpace}}, c::Union{QuantumObject, Number}, k::Union{Int, UnitRange{Int}})
+    components = [direct_component(v, i) for i in eachindex(v.dimensions.to.spaces)]
+    direct_component(v, k) # check if k is within bounds
+    return direct_sum(components[1:(first(k) - 1)]..., c, components[(last(k) + 1):end]...)
+end
+# two separate methods for type inference of the adjoint.
+set_direct_component(v::QuantumObject{Bra, <:Dimensions{Space, <:SumSpace}}, c::Union{QuantumObject, Number}, k::Union{Int, UnitRange{Int}}) = set_direct_component(v', c', k)'
+set_direct_component(v::QuantumObject{OperatorBra, <:Dimensions{Space, <:SumSpace}}, c::Union{QuantumObject, Number}, k::Union{Int, UnitRange{Int}}) = set_direct_component(v', c', k)'
+
+function set_direct_component(A::QuantumObject{<:Union{Operator, SuperOperator}, <:Dimensions{<:SumSpace, <:SumSpace}}, c::Union{QuantumObject, Number, Nothing}, i::Union{Int, UnitRange{Int}}, j::Union{Int, UnitRange{Int}})
+    rows = [1:(first(i) - 1); [i]; (last(i) + 1):length(A.dimensions.to.spaces)]
+    columns = [1:(first(j) - 1); [j]; (last(j) + 1):length(A.dimensions.from.spaces)]
+    blocks = Any[direct_component(A, r, s) for r in rows, s in columns]
+    blocks[first(i), first(j)] = c
+    return direct_sum(blocks)
+end
