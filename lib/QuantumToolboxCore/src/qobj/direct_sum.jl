@@ -12,6 +12,7 @@ Return the direct sum of spaces, or of [`QuantumObject`](@ref)s of the same type
 - spaces: the [`SumSpace`](@ref) of them;
 - [`Ket`](@ref)s (or [`OperatorKet`](@ref)s): the vector made of the given ones, one after the other;
 - [`Operator`](@ref)s (or [`SuperOperator`](@ref)s): the block-diagonal matrix made of the given ones.
+- Numbers: 1-dimensional objects of the same type as the others (only numbers give an [`Operator`](@ref)).
 
 The direct sum is associative, so a direct sum of direct sums is flattened, as [`kron`](@ref) does for the tensor products: `A₁ ⊕ A₂ ⊕ A₃` is the same as `direct_sum(A₁, A₂, A₃)`.
 
@@ -31,22 +32,25 @@ julia> direct_component(ψ, 2) == basis(3, 1)
 true
 ```
 """
-direct_sum(spaces::AbstractSpace...) = SumSpace(mapreduce(s -> Tuple(_summands(s)), (s1, s2) -> (s1..., s2...), spaces))
+direct_sum(s::AbstractSpace) = s isa SumSpace ? s : SumSpace(s)
+direct_sum(s::AbstractSpace, ss::AbstractSpace...) = SumSpace(direct_sum(s).spaces..., direct_sum(ss...).spaces...)
 
-function direct_sum(As::QuantumObject{OpType}...) where {OpType <: Union{Operator, SuperOperator}}
-    to = direct_sum(map(A -> A.dimensions.to, As)...)
-    from = direct_sum(map(A -> A.dimensions.from, As)...)
-    return QuantumObject(blockdiag(map(A -> sparse(A.data), As)...), first(As).type, Dimensions(to, from))
+function direct_sum(A::Number, Bs::Number...)
+    S = SumSpace(map(x -> Space(1), (A, Bs...))...)
+    return QuantumObject(spdiagm([A, Bs...]), Operator(), Dimensions(S, S))
 end
 
-function direct_sum(vs::QuantumObject{VType}...) where {VType <: Union{Ket, OperatorKet}}
-    S = direct_sum(map(v -> v.dimensions.to, vs)...)
-    return QuantumObject(vcat(map(v -> v.data, vs)...), first(vs).type, Dimensions(S, Space(1)))
+function direct_sum(A::Union{QuantumObject{T}, Number}, Bs::Union{QuantumObject{T}, Number}...) where {T <: Union{Ket, OperatorKet}}
+    to = direct_sum(map(v -> v isa Number ? Space(1) : v.dimensions.to, (A, Bs...))...)
+    return QuantumObject(vcat(map(v -> v isa Number ? v : v.data, (A, Bs...))...), T(), to)
 end
+direct_sum(A::Union{QuantumObject{T}, Number}, Bs::Union{QuantumObject{T}, Number}...) where {T <: Union{Bra, OperatorBra}} = direct_sum(map(adjoint, (A, Bs...))...)'
 
-# the summands of a space (a space that is not a direct sum is its only summand)
-_summands(s::SumSpace) = s.spaces
-_summands(s::AbstractSpace) = (s,)
+function direct_sum(A::Union{QuantumObject{T}, Number}, Bs::Union{QuantumObject{T}, Number}...) where {T <: Union{Operator, SuperOperator}}
+    to = direct_sum(map(x -> x isa Number ? Space(1) : x.dimensions.to, (A, Bs...))...)
+    from = direct_sum(map(x -> x isa Number ? Space(1) : x.dimensions.from, (A, Bs...))...)
+    return QuantumObject(blockdiag(map(x -> x isa Number ? sparse([x;;]) : sparse(x.data), (A, Bs...))...), T(), Dimensions(to, from))
+end
 
 @doc raw"""
     direct_sum(S::SumSpace, k => v, ...)
@@ -71,7 +75,7 @@ function _check_component(S::SumSpace, k::Int, s::AbstractSpace)
     (S.spaces[k] == s) && return nothing
 
     # a direct sum of consecutive summands of S
-    run = _summands(s)
+    run = direct_sum(s).spaces
     r = k:(k + length(run) - 1)
     ((last(r) <= length(S.spaces)) && all(i -> S.spaces[r[i]] == run[i], eachindex(run))) ||
         throw(DimensionMismatch("The dims of the component $k do not match the summands of the SumSpace."))
