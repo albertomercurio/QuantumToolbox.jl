@@ -83,6 +83,25 @@ function _check_component(S::SumSpace, k::Int, s::AbstractSpace)
 end
 
 @doc raw"""
+    direct_sum([A₁, A₂, ...])
+    direct_sum((A₁, A₂, ...))
+
+Return the elements stacked into one ket or bra, as in QuTiP. [`Operator`](@ref)s are vectorized with [`mat2vec`](@ref). Numbers take the type of the others (only numbers give a [`Ket`](@ref)).
+"""
+direct_sum(ele::AbstractVector) = direct_sum(Tuple(ele))
+# numbers to ket
+direct_sum(ele::Tuple{Vararg{Number}}) = QuantumObject([ele...], Ket(), SumSpace(map(x -> Space(1), ele)...))
+
+# operators become opbras or opkets based on the qobjs in the tuple
+function direct_sum(ele::Tuple{Vararg{Union{QuantumObject{<:Union{Bra, Ket, Operator, OperatorBra, OperatorKet}}, Number}}})
+    has_opbra = any(isoperbra, ele)
+    vectors = map(x -> isoper(x) ? (has_opbra ? mat2vec(x)' : mat2vec(x)) : x, ele)
+    return direct_sum(vectors...)
+end
+
+direct_sum(::Any...) = throw(ArgumentError("Invalid combination of Qobj types for direct sum."))
+
+@doc raw"""
     direct_sum(blocks::AbstractMatrix)
 
 Return the [`Operator`](@ref) (or [`SuperOperator`](@ref)) made of a matrix of blocks, where `nothing` stands for a zero block, e.g. `direct_sum([A B; nothing D])`.
@@ -118,6 +137,13 @@ function _line_space(line, side::Symbol, name::String)
     allequal(spaces) || throw(DimensionMismatch("The blocks in the $name have different dims."))
     return first(spaces)
 end
+
+@doc raw"""
+    direct_sum([[A₁₁, A₁₂], [A₂₁, A₂₂]])
+
+Same as `direct_sum([A₁₁ A₁₂; A₂₁ A₂₂])`, to mimic QuTiP.
+"""
+direct_sum(rows::AbstractVector{<:AbstractVector}) = direct_sum(stack(rows; dims = 1))
 
 @doc raw"""
     direct_sum(S_to::SumSpace, S_from::SumSpace, (i, j) => A, ...)
