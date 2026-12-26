@@ -108,7 +108,7 @@ function direct_sum(blocks::AbstractMatrix)
         throw(ArgumentError("The blocks must be Operators, SuperOperators, or `nothing`."))
     to = [_line_space(blocks[i, :], :to, "row $i") for i in axes(blocks, 1)]
     from = [_line_space(blocks[:, j], :from, "column $j") for j in axes(blocks, 2)]
-    S_to, S_from = direct_sum(to...), direct_sum(from...)
+    S_to, S_from = SumSpace(to...), SumSpace(from...)
     return direct_sum(S_to, S_from, (Tuple(idx) => b for (idx, b) in pairs(IndexCartesian(), blocks) if !isnothing(b))...)
 end
 
