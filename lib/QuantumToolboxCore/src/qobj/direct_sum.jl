@@ -87,7 +87,7 @@ end
 
 Return the [`Operator`](@ref) (or [`SuperOperator`](@ref)) made of a matrix of blocks, where `nothing` stands for a zero block, e.g. `direct_sum([A B; nothing D])`.
 
-The blocks in the same row must have the same `to` space, and the blocks in the same column the same `from` space, so each row and each column needs at least one block (otherwise, see the next method). The result acts from the direct sum of the `from` spaces of the columns to the direct sum of the `to` spaces of the rows, and `direct_component(result, i, j)` is the block `(i, j)`.
+The blocks in the same row must have the same `to` space, and the blocks in the same column the same `from` space, so each row and each column needs at least one block (otherwise, use `direct_sum(S_to, S_from, (i, j) => A, ...)`).
 
 # Examples
 
@@ -104,8 +104,7 @@ true
 ```
 """
 function direct_sum(blocks::AbstractMatrix)
-    all(b -> isnothing(b) || b isa QuantumObject{<:Union{Operator, SuperOperator}}, blocks) ||
-        throw(ArgumentError("The blocks must be Operators, SuperOperators, or `nothing`."))
+    any(b -> issuper(b) || isoperket(b) || isoperbra(b), blocks) && any(b -> isoper(b) || isket(b) || isbra(b), blocks) && throw(ArgumentError("Invalid combination of Qobj types for direct sum."))
     to = [_line_space(blocks[i, :], :to, "row $i") for i in axes(blocks, 1)]
     from = [_line_space(blocks[:, j], :from, "column $j") for j in axes(blocks, 2)]
     S_to, S_from = SumSpace(to...), SumSpace(from...)
@@ -114,7 +113,7 @@ end
 
 # the `to` (or `from`) space of the blocks in a row (or column), which must be the same
 function _line_space(line, side::Symbol, name::String)
-    spaces = [getfield(b.dimensions, side) for b in line if !isnothing(b)]
+    spaces = [b isa Number ? Space(1) : getfield(b.dimensions, side) for b in line if !isnothing(b)]
     isempty(spaces) && throw(ArgumentError("The $name has only zero blocks, so its dims are unknown."))
     allequal(spaces) || throw(DimensionMismatch("The blocks in the $name have different dims."))
     return first(spaces)
@@ -126,19 +125,21 @@ end
 Return the [`Operator`](@ref) (or [`SuperOperator`](@ref)) from `S_from` to `S_to` whose block `(i, j)` is `A`, and which is zero in the blocks that are not given. As for the vectors, the dims of `A` can also span several consecutive summands of `S_to` and `S_from`, starting from the `i`-th and the `j`-th.
 """
 # (at least one block, otherwise `direct_sum(S_to, S_from)` would be the direct sum of two spaces)
-function direct_sum(S_to::SumSpace, S_from::SumSpace, b1::Pair{<:NTuple{2, Int}, <:QuantumObject}, bs::Pair{<:NTuple{2, Int}, <:QuantumObject}...)
+function direct_sum(S_to::SumSpace, S_from::SumSpace, b1::Pair{<:NTuple{2, Int}, <:Union{QuantumObject, Number}}, bs::Pair{<:NTuple{2, Int}, <:Union{QuantumObject, Number}}...)
     blocks = (b1, bs...)
+    type = any(b -> issuper(b.second) || isoperket(b.second) || isoperbra(b.second), blocks) ? SuperOperator() : Operator()
+    type isa SuperOperator && any(b -> isoper(b.second) || isket(b.second) || isbra(b.second), blocks) && throw(ArgumentError("Invalid combination of Qobj types for direct sum."))
+
     I, J, V = Int[], Int[], promote_type(map(b -> eltype(b.second), blocks)...)[]
     for ((i, j), A) in blocks
+        A = A isa Number ? QuantumObject([A;;]) : A
         _check_component(S_to, i, A.dimensions.to)
         _check_component(S_from, j, A.dimensions.from)
-        Ai, Aj, Av = findnz(sparse(A.data))
+        Ai, Aj, Av = findnz(sparse(A.data[:, :]))
         append!(I, Ai .+ (first(_summand_range(S_to, i)) - 1))
         append!(J, Aj .+ (first(_summand_range(S_from, j)) - 1))
         append!(V, Av)
     end
-    type = last(first(blocks)).type
-    all(b -> b.second.type == type, blocks) || throw(ArgumentError("The blocks must have the same type."))
     return QuantumObject(sparse(I, J, V, get_size(S_to), get_size(S_from)), type, Dimensions(S_to, S_from))
 end
 
