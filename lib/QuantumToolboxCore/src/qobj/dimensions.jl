@@ -202,6 +202,8 @@ dimensions_to_dims(s::Space) = SVector{1, Int}(s.size)
     end
 
 A structure that describes a tensor product of `N` spaces, where each space is an element of the tuple `spaces`.
+
+A `TensorSpace` cannot directly contain a [`SumSpace`](@ref).
 """
 struct TensorSpace{N, T <: NTuple{N, AbstractSpace}} <: AbstractSpace
     spaces::T # a tuple which all elements should be <: AbstractSpace
@@ -211,6 +213,8 @@ struct TensorSpace{N, T <: NTuple{N, AbstractSpace}} <: AbstractSpace
             throw(DomainError(N, "The number of spaces in `TensorSpace` must be larger or equal to 1."))
         elseif N == 1
             return spaces[1] # don't wrap with TensorSpace if there is only one space
+        elseif any(s -> s isa SumSpace, spaces)
+            throw(ArgumentError("`TensorSpace` cannot contain a `SumSpace`. Tensor products of direct sums are not supported."))
         else
             return new{N, T}(spaces)
         end
@@ -287,6 +291,8 @@ A `SumSpace` is also created by [`direct_sum`](@ref) (or `⊕`) of spaces, which
 
 The summands of a `SumSpace` can also be `SumSpace`s, to group them: e.g., [`block_diagonal_form`](@ref QuantumToolbox.block_diagonal_form) groups the blocks of the density matrix that belong to the same block of a Liouvillian. Since the direct sum is associative, such a nested `SumSpace` is equal (`==`) to the flat one with the same summands, and only the indices of [`direct_component`](@ref) refer to the groups.
 
+A `SumSpace` cannot directly contain a [`TensorSpace`](@ref).
+
 In the `dims` of a quantum object, a `SumSpace` is printed with `⊕`. For example, `ℒ(2⊗2 ← 2⊗2) ⊕ ℒ(3 ← 3)` is the direct sum of the Liouville spaces of the operators on two qubits and on a three-level system (see [`Dimensions`](@ref)).
 
 # Examples
@@ -301,6 +307,12 @@ julia> get_size(S)
 """
 struct SumSpace{T <: Union{Tuple{Vararg{AbstractSpace}}, AbstractVector{<:AbstractSpace}}} <: AbstractSpace
     spaces::T # the summands
+
+    function SumSpace(spaces::T) where {T <: Union{Tuple{Vararg{AbstractSpace}}, AbstractVector{<:AbstractSpace}}}
+        any(s -> s isa TensorSpace, spaces) &&
+            throw(ArgumentError("`SumSpace` cannot contain a `TensorSpace`. Direct sums of tensor products are not supported."))
+        return new{T}(spaces)
+    end
 end
 SumSpace(spaces::AbstractSpace...) = SumSpace(spaces)
 
@@ -325,7 +337,7 @@ dimensions_to_dims(s::SumSpace) = map(dimensions_to_dims, s.spaces)
 
 # the indices of the k-th summand
 function _summand_range(s::SumSpace, k::Int)
-    offset = sum(get_size, s.spaces[1:(k - 1)]; init = 0)
+    offset = sum(i -> get_size(s.spaces[i]), 1:(k - 1); init = 0)
     return (offset + 1):(offset + get_size(s.spaces[k]))
 end
 _summand_range(s::SumSpace, k::UnitRange{Int}) = first(_summand_range(s, first(k))):last(_summand_range(s, last(k)))

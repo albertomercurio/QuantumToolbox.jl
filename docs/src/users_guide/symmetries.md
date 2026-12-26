@@ -192,11 +192,10 @@ v = vecs[argmin(abs.(λ))]
 real(tr(ρ₊₊) / (tr(ρ₊₊) + tr(ρ₋₋)))
 ```
 
-The full density matrix is obtained by bringing the vector back to the original Liouville space with `bdf_L.P'`. Since `L_even` acts on the first summand of the space of `bdf_L.B`, `direct_sum(S, 1 => v)` puts `v` there and zeros elsewhere:
+[`steadystate`](@ref) can also solve a single block: given the block-diagonal form and the index of the block, it returns the full density matrix, brought back to the original basis with `bdf_L.P'`:
 
 ```@example symmetries
-ρ = vec2mat(bdf_L.P' * direct_sum(bdf_L.B.dimensions.to, 1 => v))
-ρ = ρ / tr(ρ)
+ρ = steadystate(bdf_L, 1)
 ρ ≈ steadystate(H, c_ops)
 ```
 
@@ -206,6 +205,8 @@ With the loss of photons in pairs (strong symmetry), the Liouvillian has four bl
 bdf_strong = block_diagonal_form(liouvillian(H, [a^2, b^2]))
 [count(λ -> abs(λ) < 1.0e-10, eigenenergies(Lk)) for Lk in bdf_strong.blocks]
 ```
+
+They are given by `steadystate(bdf_strong, 1)` (``\hat{\rho}_{++}``, an even number of photons) and `steadystate(bdf_strong, 4)` (``\hat{\rho}_{--}``, an odd number).
 
 ```@example symmetries
 bdf_strong.blocks[2]

@@ -159,17 +159,63 @@ function steadystate(
     return _steadystate(L, solver; kwargs...)
 end
 
+@doc raw"""
+    steadystate(
+        bdf::BlockDiagonalForm,
+        k::Integer;
+        solver::SteadyStateDirectSolver = SteadyStateDirectSolver(),
+    )
+
+Solve the stationary state of the `k`-th block of the [`BlockDiagonalForm`](@ref) `bdf` of a Liouvillian, and return it as the full density matrix (zero outside the block).
+
+The block must contain at least one diagonal block ``\hat{\rho}_{ii}`` of the density matrix: a block made only of coherences has no state with unit trace, and throws an `ArgumentError`.
+
+# Parameters
+- `bdf`: The block-diagonal form of a Liouvillian, see [`block_diagonal_form`](@ref).
+- `k`: The index of the block.
+- `solver`: Only [`SteadyStateDirectSolver`](@ref) is supported.
+"""
+function steadystate(
+        bdf::BlockDiagonalForm{<:QuantumObject{SuperOperator}},
+        k::Integer;
+        solver::SteadyStateDirectSolver = SteadyStateDirectSolver(),
+    )
+    P = get_data(bdf.P) # Permutation matrix
+    N_op = isqrt(size(P, 1)) # Hilbert space size
+
+    # find trace ids based on permutation
+    k_range = sum(bdf.block_sizes[1:(k - 1)]) .+ (1:bdf.block_sizes[k])
+    permuted_trace_vec = P * vec(Matrix(I, N_op, N_op))
+    trace_idxs = findall(!iszero, permuted_trace_vec[k_range])
+    isempty(trace_idxs) && throw(ArgumentError("Block $k contains only coherences: it has no steady state with trace 1."))
+
+    # find steady state (other methods are used in this file which one is better is left open)
+    A, b = _handle_steady_state_trace_preserving_condition(get_data(bdf.blocks[k]), trace_idxs, length(k_range))
+    u = solver.factorization(A) \ b
+
+    # build ρss in the original basis
+    v = zeros(eltype(u), N_op^2)
+    v[k_range] = u
+    ρss = reshape(P' * v, N_op, N_op)
+    ρss = (ρss + ρss') / 2 # Hermitianize
+    return QuantumObject(ρss, Operator(), bdf.P.dimensions.from.op_dims)
+end
+
+# old case the trace positions derived from the size of ρ
+_handle_steady_state_trace_preserving_condition(A::AbstractMatrix, N_op::Int, N_super::Int) =
+    _handle_steady_state_trace_preserving_condition(A, collect(N_op .* (0:(N_op - 1)) .+ (1:N_op)), N_super)
+
 # this function is used for SteadyStateDirectSolver and SteadyStateLinearSolver to handle the trace preserving condition
-function _handle_steady_state_trace_preserving_condition(A::AbstractMatrix, N_op::Int, N_super::Int)
+function _handle_steady_state_trace_preserving_condition(A::AbstractMatrix, trace_idxs::AbstractVector{Int}, N_super::Int)
     # [ solving linear problem: Ax = b ]
     # handle A (Liouvillian) to include the trace preserving condition
     weight = norm(A, 1) / length(A)
-    idx_range = collect(1:N_op)
-    rows = _dense_similar(A, N_op)
-    cols = _dense_similar(A, N_op)
-    vals = _dense_similar(A, N_op)
-    fill!(rows, 1)
-    copyto!(cols, N_op .* (idx_range .- 1) .+ idx_range)
+    N_trace_elements = length(trace_idxs)
+    rows = _dense_similar(A, N_trace_elements)
+    cols = _dense_similar(A, N_trace_elements)
+    vals = _dense_similar(A, N_trace_elements)
+    fill!(rows, first(trace_idxs))
+    copyto!(cols, trace_idxs)
     fill!(vals, weight)
     Tn = _sparse_similar(A, rows, cols, vals, N_super, N_super)
     A_new = A + Tn
@@ -177,7 +223,7 @@ function _handle_steady_state_trace_preserving_condition(A::AbstractMatrix, N_op
     # handle b to include the trace preserving condition
     b = _dense_similar(A_new, N_super)
     fill!(b, 0)
-    allowed_setindex!(b, weight, 1) # Because scalar indexing is not allowed on GPU arrays
+    allowed_setindex!(b, weight, first(trace_idxs)) # Because scalar indexing is not allowed on GPU arrays
 
     return A_new, b
 end
