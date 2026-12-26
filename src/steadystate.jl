@@ -159,17 +159,21 @@ function steadystate(
     return _steadystate(L, solver; kwargs...)
 end
 
+# old case the trace positions derived from the size of ρ
+_handle_steady_state_trace_preserving_condition(A::AbstractMatrix, N_op::Int, N_super::Int) =
+    _handle_steady_state_trace_preserving_condition(A, collect(N_op .* (0:(N_op - 1)) .+ (1:N_op)), N_super)
+
 # this function is used for SteadyStateDirectSolver and SteadyStateLinearSolver to handle the trace preserving condition
-function _handle_steady_state_trace_preserving_condition(A::AbstractMatrix, N_op::Int, N_super::Int)
+function _handle_steady_state_trace_preserving_condition(A::AbstractMatrix, trace_idxs::AbstractVector{Int}, N_super::Int)
     # [ solving linear problem: Ax = b ]
     # handle A (Liouvillian) to include the trace preserving condition
     weight = norm(A, 1) / length(A)
-    idx_range = collect(1:N_op)
-    rows = _dense_similar(A, N_op)
-    cols = _dense_similar(A, N_op)
-    vals = _dense_similar(A, N_op)
-    fill!(rows, 1)
-    copyto!(cols, N_op .* (idx_range .- 1) .+ idx_range)
+    N_trace_elements = length(trace_idxs)
+    rows = _dense_similar(A, N_trace_elements)
+    cols = _dense_similar(A, N_trace_elements)
+    vals = _dense_similar(A, N_trace_elements)
+    fill!(rows, first(trace_idxs))
+    copyto!(cols, trace_idxs)
     fill!(vals, weight)
     Tn = _sparse_similar(A, rows, cols, vals, N_super, N_super)
     A_new = A + Tn
@@ -177,7 +181,7 @@ function _handle_steady_state_trace_preserving_condition(A::AbstractMatrix, N_op
     # handle b to include the trace preserving condition
     b = _dense_similar(A_new, N_super)
     fill!(b, 0)
-    allowed_setindex!(b, weight, 1) # Because scalar indexing is not allowed on GPU arrays
+    allowed_setindex!(b, weight, first(trace_idxs)) # Because scalar indexing is not allowed on GPU arrays
 
     return A_new, b
 end
