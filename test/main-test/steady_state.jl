@@ -117,3 +117,36 @@ using QuantumToolbox
         )
     end
 end
+
+@testset "Steady State (block diagonal form)" begin
+    # two-photon driven Kerr resonator: H keeps the parity Π = Σₙ (-1)ⁿ |n⟩⟨n|
+    N = 6
+    a = destroy(N)
+    H = -2.0 * a' * a + 0.5 * a'^2 * a^2 + 1.0 * (a^2 + a'^2)
+    Π = sum((-1)^n * fock_dm(N, n) for n in 0:(N - 1))
+
+    # weak symmetry (single-photon loss): block 1 holds ρ₊₊ and ρ₋₋, block 2 only the coherences ρ₊₋ and ρ₋₊
+    c_ops = [sqrt(0.5) * a]
+    bdf = block_diagonal_form(liouvillian(H, c_ops))
+    @test length(bdf.blocks) == 2
+    @test steadystate(bdf, 1) ≈ steadystate(H, c_ops)
+    @test_throws ArgumentError steadystate(bdf, 2)
+
+    # strong symmetry (two-photon loss): blocks 1 to 4 hold ρ₊₊, ρ₋₊, ρ₊₋ and ρ₋₋, and both ρ₊₊ and ρ₋₋ have a steady state
+    L = liouvillian(H, [sqrt(0.5) * a^2])
+    bdf = block_diagonal_form(L)
+    @test length(bdf.blocks) == 4
+    ρ_even = steadystate(bdf, 1)
+    ρ_odd = steadystate(bdf, 4)
+    @test tr(ρ_even) ≈ 1
+    @test tr(ρ_odd) ≈ 1
+    @test expect(Π, ρ_even) ≈ 1
+    @test expect(Π, ρ_odd) ≈ -1
+    @test norm(L * mat2vec(ρ_even)) < 1.0e-10
+    @test norm(L * mat2vec(ρ_odd)) < 1.0e-10
+    @test_throws ArgumentError steadystate(bdf, 2)
+
+    @testset "Type Inference (steadystate with block diagonal form)" begin
+        @inferred steadystate(bdf, 1)
+    end
+end

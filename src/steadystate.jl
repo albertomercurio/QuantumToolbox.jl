@@ -159,6 +159,48 @@ function steadystate(
     return _steadystate(L, solver; kwargs...)
 end
 
+@doc raw"""
+    steadystate(
+        bdf::BlockDiagonalForm,
+        k::Integer;
+        solver::SteadyStateDirectSolver = SteadyStateDirectSolver(),
+    )
+
+Solve the stationary state of the `k`-th block of the [`BlockDiagonalForm`](@ref) `bdf` of a Liouvillian, and return it as the full density matrix (zero outside the block).
+
+The block must contain at least one diagonal block ``\hat{\rho}_{ii}`` of the density matrix: a block made only of coherences has no state with unit trace, and throws an `ArgumentError`.
+
+# Parameters
+- `bdf`: The block-diagonal form of a Liouvillian, see [`block_diagonal_form`](@ref).
+- `k`: The index of the block.
+- `solver`: Only [`SteadyStateDirectSolver`](@ref) is supported.
+"""
+function steadystate(
+        bdf::BlockDiagonalForm{<:QuantumObject{SuperOperator}},
+        k::Integer;
+        solver::SteadyStateDirectSolver = SteadyStateDirectSolver(),
+    )
+    P = get_data(bdf.P) # Permutation matrix
+    N_op = isqrt(size(P, 1)) # Hilbert space size
+
+    # find trace ids based on permutation
+    k_range = sum(bdf.block_sizes[1:(k - 1)]) .+ (1:bdf.block_sizes[k])
+    permuted_trace_vec = P * vec(Matrix(I, N_op, N_op))
+    trace_idxs = findall(!iszero, permuted_trace_vec[k_range])
+    isempty(trace_idxs) && throw(ArgumentError("Block $k contains only coherences: it has no steady state with trace 1."))
+
+    # find steady state (other methods are used in this file which one is better is left open)
+    A, b = _handle_steady_state_trace_preserving_condition(get_data(bdf.blocks[k]), trace_idxs, length(k_range))
+    u = solver.factorization(A) \ b
+
+    # build ρss in the original basis
+    v = zeros(eltype(u), N_op^2)
+    v[k_range] = u
+    ρss = reshape(P' * v, N_op, N_op)
+    ρss = (ρss + ρss') / 2 # Hermitianize
+    return QuantumObject(ρss, Operator(), bdf.P.dimensions.from.op_dims)
+end
+
 # old case the trace positions derived from the size of ρ
 _handle_steady_state_trace_preserving_condition(A::AbstractMatrix, N_op::Int, N_super::Int) =
     _handle_steady_state_trace_preserving_condition(A, collect(N_op .* (0:(N_op - 1)) .+ (1:N_op)), N_super)
